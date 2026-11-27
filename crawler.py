@@ -7,8 +7,11 @@ schedule that depends on their status: queued projects every few minutes,
 drafts and the rest less often.
 """
 
+import http.client
 import json
+import os
 import sqlite3
+import tempfile
 import threading
 import time
 import urllib.error
@@ -24,8 +27,18 @@ from queue_rules import FINAL_CHECKS, WAITING, is_auto_verdict, normalize, queue
 API = "https://server.pixl.hackclub.com/api/explore/projects"
 QUEUE_API = "https://server.pixl.hackclub.com/api/explore/queue"
 PLAYERS_API = "https://server.pixl.hackclub.com/api/explore/players"
+STATE_DB_URL = os.environ.get(
+    "PIXL_STATE_DB_URL",
+    "https://raw.githubusercontent.com/rengoku210/ReviewQ_0/state/pixl.db",
+)
 USER_AGENT = "pixl-queue/1.0 (public review queue viewer)"
-DB_PATH = Path(__file__).parent / "data" / "pixl.db"
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+DB_PATH = (
+    Path(tempfile.gettempdir()) / "pixl.db"
+    if IS_VERCEL
+    else Path(__file__).parent / "data" / "pixl.db"
+)
+_db_lock = threading.Lock()
 
 # The server allows 300 requests/min per IP; stay well under it.
 REQUESTS_PER_SECOND = 3
@@ -99,15 +112,40 @@ create table if not exists players (
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     """A connection that commits on success and is always closed."""
-    DB_PATH.parent.mkdir(exist_ok=True)
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
-    conn.execute("pragma journal_mode=wal")
+    if not IS_VERCEL:
+        conn.execute("pragma journal_mode=wal")
     try:
         with conn:
             yield conn
     finally:
         conn.close()
+
+
+def sync_state_db(url: str = STATE_DB_URL, max_age: float = 300) -> bool:
+    """Download the latest crawled DB when running in a stateless runtime."""
+    with _db_lock:
+        try:
+            if DB_PATH.exists() and time.time() - DB_PATH.stat().st_mtime < max_age:
+                return True
+            DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=5) as res:
+                raw = res.read()
+            if not raw.startswith(b"SQLite format 3"):
+                return False
+            tmp = DB_PATH.with_suffix(".tmp")
+            tmp.write_bytes(raw)
+            for ext in ("-wal", "-shm"):
+                side = DB_PATH.with_name(DB_PATH.name + ext)
+                if side.exists():
+                    side.unlink()
+            os.replace(tmp, DB_PATH)
+            return True
+        except Exception:
+            return False
 
 
 def init_db() -> None:
@@ -314,7 +352,7 @@ def refresh_queue_counts() -> dict | None:
     """Fetch aggregate queue sizes from /api/explore/queue and save in meta."""
     try:
         data = get_json(QUEUE_API)
-    except (OSError, RuntimeError, urllib.error.HTTPError):
+    except (OSError, RuntimeError, ValueError, urllib.error.HTTPError, http.client.HTTPException):
         return None
     queue = (data or {}).get("queue") if data and data.get("ok") else None
     if not isinstance(queue, dict):

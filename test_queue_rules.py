@@ -251,6 +251,32 @@ class QueueCountsTest(unittest.TestCase):
         self.assertFalse(snap["queue_hidden"])
         self.assertEqual(snap["queues"]["software"]["waiting_count"], 1)
 
+    def test_vercel_mode_serves_static_and_queue_from_temp_db(self):
+        import os
+        import subprocess
+        import sys
+
+        code = (
+            "import tempfile, crawler, app\n"
+            "assert app.IS_VERCEL\n"
+            "assert str(crawler.DB_PATH).startswith(tempfile.gettempdir())\n"
+            "crawler.sync_state_db = lambda *a, **kw: False\n"
+            "crawler.get_json = lambda url: {'ok': True, 'queue': {'total': 5, 'waiting': {'total': 2, 'software': 1, 'hardware': 1}, 'final_checks': {'total': 3, 'software': 2, 'hardware': 1}}}\n"
+            "c = app.app.test_client()\n"
+            "assert c.get('/').status_code == 200\n"
+            "assert c.get('/style.css').status_code == 200\n"
+            "r = c.get('/queue.json')\n"
+            "assert r.status_code == 200\n"
+            "d = r.get_json()\n"
+            "assert d['crawling'] is False\n"
+            "assert d['queues']['software']['waiting_count'] == 1\n"
+            "assert d['queues']['hardware']['final_checks_count'] == 1\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            env = {**os.environ, "VERCEL": "1", "TEMP": td, "TMP": td}
+            res = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

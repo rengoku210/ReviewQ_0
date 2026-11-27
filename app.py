@@ -1,16 +1,22 @@
-"""Local dev server: the same static site as GitHub Pages, with a live crawler."""
+"""Local dev server and Vercel entrypoint."""
 
 import os
+import threading
 import time
+from pathlib import Path
 
 from flask import Flask, jsonify
 
 import crawler
 from snapshot import build
 
-app = Flask(__name__, static_folder="site", static_url_path="")
+SITE_DIR = Path(__file__).resolve().parent / "site"
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+
+app = Flask(__name__, static_folder=str(SITE_DIR), static_url_path="")
 
 _cache: dict = {"at": 0.0, "body": None}
+_cache_lock = threading.Lock()
 CACHE_SECONDS = 30
 
 
@@ -21,18 +27,28 @@ def index():
 
 @app.get("/queue.json")
 def queue():
-    if _cache["body"] is None or time.time() - _cache["at"] > CACHE_SECONDS:
-        _cache["body"] = build()
-        _cache["at"] = time.time()
-    return jsonify(_cache["body"])
+    with _cache_lock:
+        if _cache["body"] is None or time.time() - _cache["at"] > CACHE_SECONDS:
+            if IS_VERCEL:
+                crawler.sync_state_db()
+                crawler.init_db()
+                crawler.refresh_queue_counts()
+                body = build()
+                body["crawling"] = False
+                _cache["body"] = body
+            else:
+                _cache["body"] = build()
+            _cache["at"] = time.time()
+        return jsonify(_cache["body"])
 
 
-crawler.init_db()
-# One crawler per machine: run a single process (no reloader, one gunicorn
-# worker), or set PIXL_WAIT_NO_CRAWL=1 to serve the database as it is.
-if os.environ.get("PIXL_WAIT_NO_CRAWL") != "1":
-    crawler.refresh_queue_counts()
-    crawler.start_background(lambda msg: app.logger.warning(msg))
+if not IS_VERCEL:
+    crawler.init_db()
+    # One crawler per machine: run a single process (no reloader, one gunicorn
+    # worker), or set PIXL_WAIT_NO_CRAWL=1 to serve the database as it is.
+    if os.environ.get("PIXL_WAIT_NO_CRAWL") != "1":
+        crawler.refresh_queue_counts()
+        crawler.start_background(lambda msg: app.logger.warning(msg))
 
 
 if __name__ == "__main__":
