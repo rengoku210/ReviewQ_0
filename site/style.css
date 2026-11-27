@@ -12,6 +12,9 @@
   --pattern-opacity: 0.13;
   --red: #ec3750;
   --green: #22c55e;
+  --notice-bg: #fff8ee;
+  --notice-border: rgba(0, 0, 0, 0.22);
+  --notice-link: #c81e37;
   --display: "Bricolage Grotesque", "DM Sans", system-ui, -apple-system, sans-serif;
   --body: "DM Sans", system-ui, -apple-system, sans-serif;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -30,6 +33,9 @@
   --faint: #a2988a;
   --pattern: #f3e8d8;
   --pattern-opacity: 0.05;
+  --notice-bg: #29241f;
+  --notice-border: rgba(230, 217, 197, 0.28);
+  --notice-link: #ff7a8c;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -86,6 +92,7 @@ html.theming, html.theming * {
 }
 
 .head { animation: rise 0.5s var(--ease-out) backwards; }
+.notice-wrap { animation: rise 0.5s var(--ease-out) 0.04s backwards; }
 .page > * { animation: rise 0.55s var(--ease-out) backwards; }
 .foot { animation: rise 0.55s var(--ease-out) 0.1s backwards; }
 
@@ -173,6 +180,40 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--red); outline-o
   flex-direction: column;
   justify-content: center;
   gap: 20px;
+}
+
+.notice-wrap {
+  width: 100%;
+  max-width: 720px;
+  margin: 20px auto 0;
+  padding: 0 24px;
+}
+.notice {
+  background: var(--notice-bg);
+  color: var(--dim);
+  border: 2px solid var(--notice-border);
+  border-left: 4px solid var(--red);
+  border-radius: 14px;
+  padding: 12px 16px;
+  font-family: var(--body);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.notice strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.notice a {
+  color: var(--notice-link);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+.notice a:hover {
+  color: var(--ink);
 }
 
 .banner {
@@ -295,6 +336,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--red); outline-o
 @media (max-width: 640px) {
   .head { padding: max(20px, env(safe-area-inset-top)) 16px 0; flex-wrap: wrap; }
   .word { font-size: 30px; }
+  .notice-wrap { margin-top: 16px; padding: 0 14px; }
   .page { padding: 20px 14px; }
   .card { padding: 22px 18px; border-radius: 16px; }
   .foot { padding: 0 14px max(24px, env(safe-area-inset-bottom)); }
