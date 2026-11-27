@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pixl queue</title>
-  <meta name="description" content="Unofficial live view of the Pixl review queue: every project waiting for review, longest wait first.">
+  <meta name="description" content="Unofficial live view of the Pixl review queue: waiting counts, pipeline breakdown, and 24h verdicts.">
   <meta name="theme-color" content="#ec3750">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://eraxty.github.io/ReviewQ/">
+  <meta property="og:url" content="https://rengoku210.github.io/ReviewQ_0/">
   <meta property="og:title" content="Pixl queue">
-  <meta property="og:description" content="Where's your Pixl project in the review queue? Live positions and wait times.">
+  <meta property="og:description" content="Live Pixl review queue pipeline counts and 24h review pace.">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script>
@@ -49,8 +49,8 @@
     <main class="page">
       <p class="banner" id="banner" role="status" hidden></p>
 
-      <section class="card pop">
-        <h2 class="card-title">Review Pipeline</h2>
+      <section class="card pop" aria-labelledby="pipeline-title">
+        <h1 class="card-title" id="pipeline-title">Review Pipeline</h1>
         <div class="total-row">
           <span class="num" id="total">-</span>
           <span class="desc">projects waiting for review</span>
@@ -61,9 +61,9 @@
           <div class="bar-seg" id="seg-final" style="background:#f5a623"><span></span></div>
         </div>
         <div class="legend">
-          <span class="legend-item"><span class="dot" style="background:#42a5f5"></span>Software queue</span>
-          <span class="legend-item"><span class="dot" style="background:#ab47bc"></span>Hardware queue</span>
-          <span class="legend-item"><span class="dot" style="background:#f5a623"></span>Passed first review</span>
+          <span class="legend-item"><span class="dot" style="background:#42a5f5"></span>Software queue <span class="legend-count" id="leg-software"></span></span>
+          <span class="legend-item"><span class="dot" style="background:#ab47bc"></span>Hardware queue <span class="legend-count" id="leg-hardware"></span></span>
+          <span class="legend-item"><span class="dot" style="background:#f5a623"></span>Passed first review <span class="legend-count" id="leg-final"></span></span>
         </div>
         <div class="recent-row">
           <span class="recent-num" id="recent">-</span>
@@ -71,50 +71,17 @@
           <span class="recent-breakdown" id="recent-breakdown"></span>
         </div>
       </section>
-
-      <section class="card">
-        <h2 class="card-title">Find your project</h2>
-        <label class="search">
-          <span class="visually-hidden">Project name, maker or #id</span>
-          <input type="search" id="search" placeholder="Project name, maker or #id" autocomplete="off" spellcheck="false">
-          <span class="kbd" aria-hidden="true">/</span>
-        </label>
-        <div class="callout" id="callout" aria-live="polite" hidden></div>
-      </section>
-
-      <section class="card">
-        <div class="card-head">
-          <h2 class="card-title">Waiting for review</h2>
-          <div class="tabs" role="tablist" aria-label="Queue">
-            <button type="button" class="btn" role="tab" data-queue="software" aria-selected="true">Software <span class="count" id="c-software"></span></button>
-            <button type="button" class="btn" role="tab" data-queue="hardware" aria-selected="false">Hardware <span class="count" id="c-hardware"></span></button>
-          </div>
-        </div>
-        <ol class="list" id="waiting"><li class="skel"></li><li class="skel"></li><li class="skel"></li><li class="skel"></li></ol>
-      </section>
-
-      <section class="card">
-        <h2 class="card-title">Passed first review</h2>
-        <p class="note plain">These got through the first review and are waiting on the final fraud check and spot check.</p>
-        <ol class="list" id="final"><li class="skel"></li><li class="skel"></li></ol>
-      </section>
-
-      <footer class="foot">
-        <p id="updated">Loading...</p>
-        <p>
-          Waiting time counts from the first ship, like the review dash. When a project is shipped again (after "needs
-          changes", or after the maker unshipped it), only the latest ship date is public. The wait then counts from the
-          earliest ship this site has seen, or is estimated from its review history and journals, and is marked with a +. Its real wait can
-          be a bit longer, so it may sit a little higher in the real queue.
-        </p>
-        <p>Data comes from Pixl's public API. Unofficial, not made by or affiliated with Hack Club.</p>
-        <p class="credits">
-          Made by <a href="https://github.com/Eraxty" target="_blank" rel="noopener">Eraxty</a>
-          <span aria-hidden="true">·</span>
-          <a href="https://github.com/Eraxty/ReviewQ" target="_blank" rel="noopener">Source on GitHub</a>
-        </p>
-      </footer>
     </main>
+
+    <footer class="foot">
+      <p id="updated">Loading...</p>
+      <p>Data comes from Pixl's public API. Unofficial, not made by or affiliated with Hack Club.</p>
+      <p class="credits">
+        Made by <a href="https://github.com/Eraxty" target="_blank" rel="noopener">Eraxty</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/rengoku210/ReviewQ_0" target="_blank" rel="noopener">Source on GitHub</a>
+      </p>
+    </footer>
   </div>
 </body>
 </html>

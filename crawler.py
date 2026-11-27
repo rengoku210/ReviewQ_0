@@ -22,6 +22,7 @@ from pathlib import Path
 from queue_rules import FINAL_CHECKS, WAITING, is_auto_verdict, normalize, queue_of, wait_start
 
 API = "https://server.pixl.hackclub.com/api/explore/projects"
+QUEUE_API = "https://server.pixl.hackclub.com/api/explore/queue"
 PLAYERS_API = "https://server.pixl.hackclub.com/api/explore/players"
 USER_AGENT = "pixl-queue/1.0 (public review queue viewer)"
 DB_PATH = Path(__file__).parent / "data" / "pixl.db"
@@ -309,6 +310,23 @@ def unshipped_list() -> dict[int, str]:
     return {int(p["id"]): p.get("status") for p in data.get("projects", [])}
 
 
+def refresh_queue_counts() -> dict | None:
+    """Fetch aggregate queue sizes from /api/explore/queue and save in meta."""
+    try:
+        data = get_json(QUEUE_API)
+    except (OSError, RuntimeError, urllib.error.HTTPError):
+        return None
+    queue = (data or {}).get("queue") if data and data.get("ok") else None
+    if not isinstance(queue, dict):
+        return None
+    with connect() as conn:
+        conn.execute(
+            "insert or replace into meta (key, value) values ('queue_counts', ?)",
+            (json.dumps(queue, separators=(",", ":")),),
+        )
+    return queue
+
+
 def changed_in_list(listed: dict[int, str]) -> set[int]:
     """Ids whose status in the unshipped list differs from ours.
 
@@ -357,6 +375,7 @@ def sweep(log=print, budget_seconds: float | None = None) -> int:
         # keep the last known one until unshipped projects are public again.
         log("[crawler] the API lists no unshipped projects, keeping the last known queue")
         return 0
+    refresh_queue_counts()
     due = due_ids(changed_in_list(listed))
     ids = due
     if budget_seconds is not None:

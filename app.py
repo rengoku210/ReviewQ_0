@@ -31,6 +31,7 @@ crawler.init_db()
 # One crawler per machine: run a single process (no reloader, one gunicorn
 # worker), or set PIXL_WAIT_NO_CRAWL=1 to serve the database as it is.
 if os.environ.get("PIXL_WAIT_NO_CRAWL") != "1":
+    crawler.refresh_queue_counts()
     crawler.start_background(lambda msg: app.logger.warning(msg))
 
 

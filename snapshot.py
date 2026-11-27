@@ -1,5 +1,6 @@
 """The queue as the page shows it, built from the crawler's database."""
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import crawler
@@ -27,17 +28,34 @@ def build() -> dict:
         r["wait_exact"] = bool(r["wait_exact"])
         r["is_peak"] = bool(r["is_peak"])
 
+    queue_counts = None
+    if meta.get("queue_counts"):
+        try:
+            queue_counts = json.loads(meta["queue_counts"])
+        except ValueError:
+            queue_counts = None
+
     now = datetime.now(timezone.utc)
     queues = {}
     for q in ("software", "hardware"):
         mine = [r for r in rows if r["queue"] == q]
+        waiting = sort_longest_wait([r for r in mine if r["status"] == WAITING])
+        final_checks = sort_longest_wait([r for r in mine if r["status"] in FINAL_CHECKS])
+        waiting_count = len(waiting)
+        final_checks_count = len(final_checks)
+        if not rows and queue_counts:
+            waiting_count = int((queue_counts.get("waiting") or {}).get(q) or 0)
+            final_checks_count = int((queue_counts.get("final_checks") or {}).get(q) or 0)
         queues[q] = {
-            "waiting": sort_longest_wait([r for r in mine if r["status"] == WAITING]),
-            "final_checks": sort_longest_wait([r for r in mine if r["status"] in FINAL_CHECKS]),
+            "waiting": waiting,
+            "final_checks": final_checks,
+            "waiting_count": waiting_count,
+            "final_checks_count": final_checks_count,
             "reviews_per_day": round(reviews_per_day([t for queue, _, t in verdicts if queue == q], now), 1),
         }
     day_ago = (now - timedelta(days=1)).isoformat()
     last_day = [v for _, v, t in verdicts if normalize(t) >= day_ago]
+    api_total = int(queue_counts.get("total") or 0) if queue_counts else 0
     return {
         "generated_at": now.isoformat(),
         "reviewed_24h": {
@@ -48,6 +66,7 @@ def build() -> dict:
         "crawling": "last_sweep" not in meta,
         # Set while Pixl hides unshipped projects; the queue is then frozen.
         "api_locked_since": meta.get("api_locked_since"),
+        "queue_hidden": not rows and api_total > 0 and "api_locked_since" not in meta,
         "probed": probed,
         "top_id": top,
         "queues": queues,

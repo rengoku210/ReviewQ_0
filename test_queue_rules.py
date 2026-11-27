@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 import crawler
 import export
+import snapshot
 from queue_rules import queue_of, reviews_per_day, sort_longest_wait, wait_start
 
 NOW = datetime(2026, 11, 4, 12, tzinfo=timezone.utc)
@@ -215,6 +216,41 @@ class DetailsTest(unittest.TestCase):
         self.assertTrue((out / "queue.json").exists())
         self.assertFalse((out / "p").exists())
         self.assertNotIn("review.js", (out / "review.html").read_text())
+
+
+class QueueCountsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = (crawler.DB_PATH, crawler.get_json)
+        crawler.DB_PATH = Path(self.tmp.name) / "pixl.db"
+        crawler.init_db()
+
+    def tearDown(self):
+        crawler.DB_PATH, crawler.get_json = self.saved
+        self.tmp.cleanup()
+
+    def test_snapshot_uses_aggregate_counts_when_queue_is_hidden(self):
+        counts = {
+            "total": 10,
+            "waiting": {"total": 4, "software": 3, "hardware": 1},
+            "final_checks": {"total": 6, "software": 5, "hardware": 1},
+        }
+        crawler.get_json = lambda url: {"ok": True, "queue": counts} if url == crawler.QUEUE_API else None
+        crawler.refresh_queue_counts()
+        snap = snapshot.build()
+        self.assertTrue(snap["queue_hidden"])
+        self.assertEqual(snap["queues"]["software"]["waiting_count"], 3)
+        self.assertEqual(snap["queues"]["software"]["final_checks_count"], 5)
+        self.assertEqual(snap["queues"]["hardware"]["waiting_count"], 1)
+        self.assertEqual(snap["queues"]["hardware"]["final_checks_count"], 1)
+
+    def test_snapshot_prefers_project_rows_when_present(self):
+        with crawler.connect() as conn:
+            crawler.save_project(conn, api_project(618, "shipped"))
+        snap = snapshot.build()
+        self.assertFalse(snap["queue_hidden"])
+        self.assertEqual(snap["queues"]["software"]["waiting_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

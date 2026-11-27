@@ -45,7 +45,7 @@ jobs:
       - name: Restore crawl state
         run: |
           mkdir -p data
-          if git fetch --depth=1 origin state; then
+          if git ls-remote --exit-code --heads origin state >/dev/null 2>&1 && git fetch --depth=1 origin state && git cat-file -e FETCH_HEAD:pixl.db 2>/dev/null; then
             git show FETCH_HEAD:pixl.db > data/pixl.db
           else
             echo "No state branch yet, starting a full crawl."
