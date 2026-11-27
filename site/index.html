@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pixl queue</title>
-  <meta name="description" content="Unofficial live view of the Pixl review queue: waiting counts, pipeline breakdown, and 24h verdicts.">
+  <meta name="description" content="Unofficial live view of the Pixl review queue: waiting counts, clearance ETAs, momentum, approval rates, and 14-day verdict activity.">
   <meta name="theme-color" content="#ec3750">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://eraxty.github.io/ReviewQ/">
   <meta property="og:title" content="Pixl queue">
-  <meta property="og:description" content="Live Pixl review queue pipeline counts and 24h review pace.">
+  <meta property="og:description" content="Live Pixl review queue pipeline counts, pace ETAs, and verdict history.">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script>
@@ -58,11 +58,19 @@
       <p class="banner" id="banner" role="status" hidden></p>
 
       <section class="card pop" aria-labelledby="pipeline-title">
-        <h1 class="card-title" id="pipeline-title">Review Pipeline</h1>
+        <div class="card-head">
+          <div>
+            <h1 class="card-title" id="pipeline-title">Review Pipeline</h1>
+            <p class="momentum-sub" id="momentum-sub">Comparing 24h pace against 7-day average</p>
+          </div>
+          <span class="momentum-badge" id="momentum-badge">-</span>
+        </div>
+
         <div class="total-row">
           <span class="num" id="total">-</span>
           <span class="desc">projects waiting for review</span>
         </div>
+
         <div class="bar loading" id="bar">
           <div class="bar-seg" id="seg-software" style="background:#42a5f5"><span></span></div>
           <div class="bar-seg" id="seg-hardware" style="background:#ab47bc"><span></span></div>
@@ -73,10 +81,54 @@
           <span class="legend-item"><span class="dot" style="background:#ab47bc"></span>Hardware queue <span class="legend-count" id="leg-hardware"></span></span>
           <span class="legend-item"><span class="dot" style="background:#f5a623"></span>Passed first review <span class="legend-count" id="leg-final"></span></span>
         </div>
+
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <span class="metric-label">Software clearance ETA</span>
+            <strong class="metric-val" id="eta-software">-</strong>
+            <span class="metric-sub" id="pace-software">-</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Hardware clearance ETA</span>
+            <strong class="metric-val" id="eta-hardware">-</strong>
+            <span class="metric-sub" id="pace-hardware">-</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">7-day approval rate</span>
+            <strong class="metric-val" id="approval-rate">-</strong>
+            <span class="metric-sub" id="approval-sub">-</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Median turnaround</span>
+            <strong class="metric-val" id="turnaround-val">-</strong>
+            <span class="metric-sub" id="turnaround-sub">-</span>
+          </div>
+        </div>
+        <p class="caveat">ETAs divide current waiting counts by the 7-day rolling review pace, assuming FIFO order and no new ships.</p>
+
         <div class="recent-row">
           <span class="recent-num" id="recent">-</span>
           <span class="desc">verdicts in the last 24h</span>
           <span class="recent-breakdown" id="recent-breakdown"></span>
+        </div>
+
+        <div class="activity">
+          <div class="activity-head">
+            <span class="activity-title">14-day verdict activity</span>
+            <span class="activity-detail" id="chart-detail">Hover a day for totals</span>
+          </div>
+          <svg class="chart-svg" id="verdict-chart" viewBox="0 0 420 88" role="img" aria-label="14-day stacked bar chart of approved and needs-changes verdicts"></svg>
+          <div class="activity-foot">
+            <div class="chart-dates">
+              <span id="chart-start"></span>
+              <span id="chart-mid"></span>
+              <span id="chart-end"></span>
+            </div>
+            <div class="chart-key">
+              <span class="key-item"><span class="dot-sm app"></span>Approved</span>
+              <span class="key-item"><span class="dot-sm nc"></span>Needs changes</span>
+            </div>
+          </div>
         </div>
       </section>
     </main>

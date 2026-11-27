@@ -56,7 +56,9 @@ RECHECK_SECONDS = {
     None: 6 * 60 * MIN,  # 404: deleted, archived, rejected, banned or never existed
 }
 DEFAULT_RECHECK = 30 * MIN
+HIDDEN_SHIP_RECHECK = 15 * MIN
 PLAYER_RECHECK_SECONDS = 6 * 60 * MIN
+HISTORY_MIN_SECONDS = 10 * MIN
 # Lower runs first, so queue changes show up before the long tail of drafts.
 PRIORITY = {WAITING: 0, **{s: 0 for s in FINAL_CHECKS}, "needs_changes": 1}
 
@@ -105,6 +107,13 @@ create table if not exists players (
   id text primary key,
   json text not null,
   fetched_at real not null
+);
+create table if not exists queue_history (
+  ts text primary key,
+  waiting_sw integer not null,
+  waiting_hw integer not null,
+  final_sw integer not null,
+  final_hw integer not null
 );
 """
 
@@ -348,6 +357,39 @@ def unshipped_list() -> dict[int, str]:
     return {int(p["id"]): p.get("status") for p in data.get("projects", [])}
 
 
+def shipped_list() -> dict[int, str]:
+    """Status of the newest 100 approved projects, by id."""
+    try:
+        data = get_json(f"{API}?shipped=shipped&limit=100") or {}
+    except (OSError, RuntimeError, ValueError, urllib.error.HTTPError, http.client.HTTPException):
+        return {}
+    return {int(p["id"]): p.get("status") for p in data.get("projects", [])}
+
+
+def record_queue_history(conn: sqlite3.Connection, queue: dict, now_dt: datetime | None = None) -> None:
+    now_dt = now_dt or datetime.now(timezone.utc)
+    w = queue.get("waiting") or {}
+    f = queue.get("final_checks") or {}
+    counts = (
+        int(w.get("software") or 0),
+        int(w.get("hardware") or 0),
+        int(f.get("software") or 0),
+        int(f.get("hardware") or 0),
+    )
+    last = conn.execute(
+        "select ts, waiting_sw, waiting_hw, final_sw, final_hw from queue_history order by ts desc limit 1"
+    ).fetchone()
+    if last:
+        last_counts = (last["waiting_sw"], last["waiting_hw"], last["final_sw"], last["final_hw"])
+        age = (now_dt - datetime.fromisoformat(normalize(last["ts"]))).total_seconds()
+        if counts == last_counts and age < HISTORY_MIN_SECONDS:
+            return
+    conn.execute(
+        "insert or replace into queue_history (ts, waiting_sw, waiting_hw, final_sw, final_hw) values (?, ?, ?, ?, ?)",
+        (now_dt.isoformat(), *counts),
+    )
+
+
 def refresh_queue_counts() -> dict | None:
     """Fetch aggregate queue sizes from /api/explore/queue and save in meta."""
     try:
@@ -362,13 +404,14 @@ def refresh_queue_counts() -> dict | None:
             "insert or replace into meta (key, value) values ('queue_counts', ?)",
             (json.dumps(queue, separators=(",", ":")),),
         )
+        record_queue_history(conn, queue)
     return queue
 
 
 def changed_in_list(listed: dict[int, str]) -> set[int]:
-    """Ids whose status in the unshipped list differs from ours.
+    """Ids whose status in the API project lists differs from ours.
 
-    Catches fresh ships between the slower draft re-checks.
+    Catches fresh ships and approvals between slower per-id re-checks.
     """
     if not listed:
         return set()
@@ -379,22 +422,29 @@ def changed_in_list(listed: dict[int, str]) -> set[int]:
 
 
 def due_ids(urgent: set[int] = frozenset()) -> list[int]:
-    """Ids worth probing now, queued projects first."""
+    """Ids worth probing now, queued projects and hidden ships first."""
     now = time.time()
     with connect() as conn:
         checked = {r["id"]: (r["status"], r["checked_at"]) for r in conn.execute("select * from probes")}
+        shipped_before = {r[0] for r in conn.execute("select id from first_ships")}
     top = max((pid for pid, (status, _) in checked.items() if status), default=0)
     top = max([top, *urgent])
 
     due = []
     for pid in range(1, top + ID_HEADROOM + 1):
         state = checked.get(pid)
-        if pid in urgent or state is None:
+        if pid in urgent:
+            due.append((-1, -pid))
+            continue
+        if state is None:
             due.append((0, -pid))
             continue
         status, at = state
-        if now - at > RECHECK_SECONDS.get(status, DEFAULT_RECHECK):
-            due.append((PRIORITY.get(status, 2), -pid))
+        hidden_ship = status is None and pid in shipped_before
+        recheck = HIDDEN_SHIP_RECHECK if hidden_ship else RECHECK_SECONDS.get(status, DEFAULT_RECHECK)
+        if now - at > recheck:
+            prio = 1 if hidden_ship else PRIORITY.get(status, 2)
+            due.append((prio, -pid))
     return [-neg for _, neg in sorted(due)]
 
 
@@ -414,7 +464,7 @@ def sweep(log=print, budget_seconds: float | None = None) -> int:
         log("[crawler] the API lists no unshipped projects, keeping the last known queue")
         return 0
     refresh_queue_counts()
-    due = due_ids(changed_in_list(listed))
+    due = due_ids(changed_in_list({**listed, **shipped_list()}))
     ids = due
     if budget_seconds is not None:
         # Due ids come queued-first, so a capped run still covers the queue

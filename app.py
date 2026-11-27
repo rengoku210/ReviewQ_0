@@ -33,11 +33,13 @@ def queue():
                 crawler.sync_state_db()
                 crawler.init_db()
                 crawler.refresh_queue_counts()
-                body = build()
+                body = build(live_api=True)
                 body["crawling"] = False
                 _cache["body"] = body
             else:
-                _cache["body"] = build()
+                if os.environ.get("PIXL_WAIT_NO_CRAWL") != "1":
+                    crawler.refresh_queue_counts()
+                _cache["body"] = build(live_api=True)
             _cache["at"] = time.time()
         return jsonify(_cache["body"])
 

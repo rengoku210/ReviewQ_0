@@ -278,5 +278,112 @@ class QueueCountsTest(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
 
 
+class PipelineMetricsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = (crawler.DB_PATH, crawler.get_json)
+        crawler.DB_PATH = Path(self.tmp.name) / "pixl.db"
+        crawler.init_db()
+
+    def tearDown(self):
+        crawler.DB_PATH, crawler.get_json = self.saved
+        self.tmp.cleanup()
+
+    def test_first_ships_none_probes_recheck_faster_than_unshipped_none(self):
+        import time
+
+        now = time.time()
+        with crawler.connect() as conn:
+            conn.execute("insert into probes (id, status, checked_at) values (10, null, ?)", (now - 20 * 60,))
+            conn.execute("insert into probes (id, status, checked_at) values (11, null, ?)", (now - 20 * 60,))
+            conn.execute("insert into first_ships (id, shipped_at) values (10, '2026-11-20T00:00:00+00:00')")
+        due = crawler.due_ids()
+        self.assertIn(10, due)
+        self.assertNotIn(11, due)
+
+    def test_sweep_also_catches_new_shipped_list_items_and_records_history(self):
+        counts_a = {
+            "total": 5,
+            "waiting": {"total": 2, "software": 2, "hardware": 0},
+            "final_checks": {"total": 3, "software": 3, "hardware": 0},
+        }
+        counts_b = {
+            "total": 4,
+            "waiting": {"total": 1, "software": 1, "hardware": 0},
+            "final_checks": {"total": 3, "software": 3, "hardware": 0},
+        }
+        state = {"counts": counts_a, "shipped": [{"id": "1531", "status": "approved"}]}
+
+        def fake_get(url):
+            if "shipped=unshipped" in url:
+                return {"ok": True, "projects": [{"id": "2000", "status": "draft"}]}
+            if "shipped=shipped" in url:
+                return {"ok": True, "projects": state["shipped"]}
+            if url == crawler.QUEUE_API:
+                return {"ok": True, "queue": state["counts"]}
+            if url.endswith("/1531"):
+                return api_project(1531, "approved")
+            if url.endswith("/2000"):
+                return api_project(2000, "draft")
+            return None
+
+        crawler.get_json = fake_get
+        with crawler.connect() as conn:
+            conn.execute("insert into probes (id, status, checked_at) values (1531, null, 9999999999)")
+            conn.execute("insert into probes (id, status, checked_at) values (2000, 'draft', 9999999999)")
+        crawler.sweep(log=lambda _: None, budget_seconds=2)
+        crawler.refresh_queue_counts()  # identical counts within window should not add a duplicate point
+        state["counts"] = counts_b
+        crawler.refresh_queue_counts()  # changed counts should record a second point
+
+        snap = snapshot.build()
+        self.assertEqual(len(snap["queue_history"]), 2)
+        self.assertEqual(snap["queue_history"][0]["waiting_sw"], 2)
+        self.assertEqual(snap["queue_history"][1]["waiting_sw"], 1)
+        with crawler.connect() as conn:
+            self.assertEqual(conn.execute("select status from projects where id = 1531").fetchone()[0], "approved")
+
+    def test_snapshot_metrics_momentum_eta_turnaround_and_14d_chart(self):
+        from datetime import timedelta
+
+        now = datetime.now(timezone.utc)
+        with crawler.connect() as conn:
+            for idx in range(7):
+                ship_at = (now - timedelta(days=5, hours=idx)).isoformat()
+                rev_at = (now - timedelta(hours=2 + idx)).isoformat()
+                data = api_project(700 + idx, "approved", shipped_at=ship_at)
+                data["reviews"] = [{"verdict": "approved", "created_at": rev_at, "note": "nice"}]
+                crawler.save_project(conn, data)
+                conn.execute(
+                    "insert or replace into first_ships (id, shipped_at) values (?, ?)",
+                    (700 + idx, ship_at),
+                )
+            nc_data = api_project(800, "needs_changes", project_type="hardware")
+            nc_data["reviews"] = [{"verdict": "needs_changes", "created_at": (now - timedelta(days=2)).isoformat(), "note": "fix"}]
+            crawler.save_project(conn, nc_data)
+
+        crawler.get_json = lambda url: {
+            "ok": True,
+            "queue": {
+                "total": 10,
+                "waiting": {"total": 4, "software": 3, "hardware": 1},
+                "final_checks": {"total": 6, "software": 5, "hardware": 1},
+            },
+        } if url == crawler.QUEUE_API else None
+        crawler.refresh_queue_counts()
+        snap = snapshot.build(live_api=True)
+
+        self.assertTrue(snap["live_api"])
+        self.assertEqual(snap["reviewed_7d"]["total"], 8)
+        self.assertEqual(snap["reviewed_7d"]["approval_rate"], 88)
+        self.assertEqual(snap["momentum"]["state"], "moving_fast")
+        self.assertEqual(snap["momentum"]["verdicts_24h"], 7)
+        self.assertEqual(len(snap["daily_verdicts"]), 14)
+        self.assertIsNotNone(snap["turnaround"])
+        self.assertEqual(snap["turnaround"]["sample_size"], 7)
+        self.assertAlmostEqual(snap["turnaround"]["median_days"], 4.9, delta=0.3)
+        self.assertEqual(snap["queues"]["software"]["eta_days"], 3.0)
+
+
 if __name__ == "__main__":
     unittest.main()
